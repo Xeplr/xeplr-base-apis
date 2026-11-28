@@ -51,6 +51,17 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # The database tests (stopping a query reaches Postgres) need a real one.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      BASE_APIS_TEST_PG: '{"host":"localhost","port":5432,"user":"postgres","password":"postgres","database":"postgres"}'
     if: >-
       !startsWith(github.event.head_commit.message, 'Release v') &&
       !contains(github.event.head_commit.message, '[skip release]')
