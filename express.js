@@ -13,7 +13,13 @@ var logs = require('@xeplr/logs');
  * @param {number|string} port       - Port or named pipe to listen on
  * @param {string}        appName    - Service name (used for debug namespace and console logs)
  * @param {object}        [options]  - Configuration options
- * @param {string[]}      [options.requiredEnv]   - Mandatory env var names; missing ones abort startup
+ * @param {string[]}      [options.requiredEnv]   - Mandatory env var names; missing ones abort startup (unless options.setup)
+ * @param {object}        [options.setup]         - Opt into setup mode (@xeplr/setup): { schema, envFile, codeFile, alsoWrite, invalid, title, onDone }.
+ *                                                  `invalid` (from setup.verify): core values set but unusable → setup mode too.
+ *                                                  Core settings missing → NO app: the setup page is served on `port` and this
+ *                                                  returns { app: null, server: null, setupMode: true, ready: Promise<{ server }> }.
+ *                                                  Otherwise the app runs, features with missing settings are logged off, and
+ *                                                  GET /setup/status is served before the auth gate (names only, never values).
  * @param {object}        [options.routes]        - Route map: { '/path': router }
  * @param {object|false}  [options.auth]          - THE GATE, ON BY DEFAULT.
  *   Omit it and every route requires a valid token, validated by asking the
@@ -53,7 +59,22 @@ function createApp(port, appName, options) {
 
   // Fail fast if the app's mandatory env vars are missing (same check the
   // xeplr-check-env build step runs — one implementation).
-  if (options.requiredEnv) checkEnv(options.requiredEnv, { appName: appName });
+  // With options.setup a missing setting never stops the process: core
+  // missing → the setup page instead of the app; a feature's → feature off.
+  var setupLib = null;
+  if (options.setup) {
+    if (!options.setup.schema) throw new Error('[' + appName + '] createApp: options.setup needs { schema, envFile }');
+    setupLib = require('@xeplr/setup');
+    var state = checkEnv(options.requiredEnv || [], { appName: appName, setup: options.setup.schema });
+    // `invalid`: core values found set but unusable by a check the app ran
+    // itself (setup.verify — an encrypted login this key cannot read).
+    if (state.setupMode || (options.setup.invalid || []).length) {
+      var ready = setupLib.serve(Object.assign({ port: port, appName: appName }, options.setup));
+      return { app: null, server: null, setupMode: true, ready: ready };
+    }
+  } else if (options.requiredEnv) {
+    checkEnv(options.requiredEnv, { appName: appName });
+  }
 
   var app = express();
 
@@ -130,6 +151,10 @@ function createApp(port, appName, options) {
   //
   // BEFORE options.middleware, so anything injected below — mtMiddleware and
   // friends — runs with req.user already established.
+  // Which features are off for a missing setting — read by the UI, before
+  // anyone has signed in (the sign-in page itself may need to say it).
+  if (setupLib) app.get('/setup/status', setupLib.statusHandler(options.setup.schema, { env: options.setup.env }));
+
   if (options.auth !== false) {
     var authCfg = (options.auth === true || options.auth == null) ? {} : options.auth;
 
@@ -253,7 +278,7 @@ function createApp(port, appName, options) {
   app.set('port', port);
   var server = createServer(app, port, appName);
 
-  return { app: app, server: server };
+  return { app: app, server: server, setupMode: false };
 }
 
 module.exports = createApp;
