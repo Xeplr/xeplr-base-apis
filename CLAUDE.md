@@ -13,7 +13,7 @@ it asks `@xeplr/auth`'s `/verify` over HTTP (auth requires this package, so no r
 - `lib/remoteAuth.js` → `remoteAuth(config)` — asks `<url>/auth/api/verify` with `x-verify-method/path/tenant`; sets `req.user`, `req.access`; per-process cache (`cacheSeconds`, default 5) + in-flight de-dupe; `REFUSALS` codes; `tenantOf(req)` builds the company/workspace from `@xeplr/db` `getMtConfig()`
 - `lib/requireApi.js` → `requireApi(name)` — 403 unless `req.access.apis` contains the `apis` row name
 - `lib/genericRoute.js` → `genericRoute(hierarchy, { auth })` — `GET /`, `GET /:id`, `POST /save`, `POST /delete`; `resolveAuth()`, `buildGraph()`
-- `lib/genericController.js` — `save()` (ui-table changeset, one transaction, `afterCommit` callbacks via query context), `deleteByIds()`, `getById()`, `list()` (page/limit), `sendError()`
+- `lib/genericController.js` — `save()` (ui-table changeset, one transaction, `afterCommit` callbacks via query context), `deleteByIds()`, `getById()`, `list()` (page/limit, stoppable), `stoppable()` (one held connection: res close → `cancelQuery`, PG `statement_timeout` + knex `.timeout(cancel)`, reset on release), `LIST_TIMEOUT_MS`, `sendError()`
 - `lib/uploadRoute.js` → `uploadRoute()`, `tenantUploads()` (requester's `uploads/` under `XEPLR_DATA_DIR`); `lib/sendTenantFile.js` → `sendTenantFile(res, name, opts)` via `@xeplr/db` `dataDir.resolve`
 - `lib/sse.js` — `handler` (legacy, unauthenticated), `createHandler({ validateTicket, authorizeTopics })`, `defaultAuthorizeTopics()` (`user:me:*` rewrite), `publish()` (cluster fan-out), `publishLocal()`
 - `lib/cluster.js` — `runCluster()`, `broadcast()`, `isPrimary()`, `isWorker()`
@@ -41,8 +41,8 @@ Request → `createApp` middleware chain → `remoteAuthMiddleware` (public path
 - `requireApi` with no `req.access` → 403 `NO_ACCESS_INFO` (route mounted outside the gate). Every `requireApi('X')` needs an `apis` row 'X' + role mappings in the app's `migrations-auth/` (workspace rule).
 - Never `express.static` over tenant data — serve with `sendTenantFile`. Default uploads go to the requester's own folder.
 - `sse.handler` is unauthenticated; production uses `createHandler`. Timers here are `.unref()`ed.
-- `genericController.list()` runs count + page queries with no stop signal or DB timeout — not yet compliant with the workspace "No query runs that nobody needs" rule.
+- `genericController.list()` is stoppable (workspace "No query runs that nobody needs"): it holds ONE connection per request so a close cancels that backend; `getById()`/`save()` are not yet. A connection whose `RESET statement_timeout` fails is marked `__knex__disposed`, never reused.
 - Objection errors are matched by `err.name` (two copies of objection can coexist in a monorepo).
 
 ## Test
-- `npm test` (`node --test test/*.test.js`) — no DB/Redis; a stand-in auth server is started in-process. `tenant-gate.test.js` sets a temp `XEPLR_DATA_DIR` and needs devDeps `@xeplr/db` + `multer`. Files: `auth-gate`, `setup-mode` (needs devDep `@xeplr/setup`), `tenant-gate`, `require-api`, `raw-body`, `generic-errors`, `sse`, `sse-ticket`.
+- `npm test` (`node --test test/*.test.js`) — no DB/Redis; a stand-in auth server is started in-process. `tenant-gate.test.js` sets a temp `XEPLR_DATA_DIR` and needs devDeps `@xeplr/db` + `multer`. `list-stoppable.test.js` needs `BASE_APIS_TEST_PG` (JSON, e.g. `{"host":"localhost","port":5432,"user":"vikasbhandari","password":""}`); creates/drops a scratch DB, checks `pg_stat_activity`; skipped without it. Files: `auth-gate`, `setup-mode` (needs devDep `@xeplr/setup`), `tenant-gate`, `require-api`, `raw-body`, `generic-errors`, `sse`, `sse-ticket`.
