@@ -8,6 +8,7 @@ it asks `@xeplr/auth`'s `/verify` over HTTP (auth requires this package, so no r
 
 ## Where things are
 - `index.js` — exports + `gateRequiredEnv` (`AUTH_URL`)
+- Setup mode (`options.setup`): `express.js → createApp()` checks first; core missing → `@xeplr/setup` `serve()` on the same port, returns `{ app: null, setupMode: true, ready }`; else `GET /setup/status` mounted BEFORE the auth gate
 - `express.js` → `createApp(port, appName, options)` — middleware order: checkEnv → `@xeplr/logs` requestLogger → views → cors → json/urlencoded (+ `rawBodyPaths` → `req.rawBody`) → cookies → static → AUTH GATE → `options.middleware` → upload → SSE → `options.routes` → 404 → error handler → `lib/server.js createServer()`
 - `lib/remoteAuth.js` → `remoteAuth(config)` — asks `<url>/auth/api/verify` with `x-verify-method/path/tenant`; sets `req.user`, `req.access`; per-process cache (`cacheSeconds`, default 5) + in-flight de-dupe; `REFUSALS` codes; `tenantOf(req)` builds the company/workspace from `@xeplr/db` `getMtConfig()`
 - `lib/requireApi.js` → `requireApi(name)` — 403 unless `req.access.apis` contains the `apis` row name
@@ -16,7 +17,7 @@ it asks `@xeplr/auth`'s `/verify` over HTTP (auth requires this package, so no r
 - `lib/uploadRoute.js` → `uploadRoute()`, `tenantUploads()` (requester's `uploads/` under `XEPLR_DATA_DIR`); `lib/sendTenantFile.js` → `sendTenantFile(res, name, opts)` via `@xeplr/db` `dataDir.resolve`
 - `lib/sse.js` — `handler` (legacy, unauthenticated), `createHandler({ validateTicket, authorizeTopics })`, `defaultAuthorizeTopics()` (`user:me:*` rewrite), `publish()` (cluster fan-out), `publishLocal()`
 - `lib/cluster.js` — `runCluster()`, `broadcast()`, `isPrimary()`, `isWorker()`
-- `lib/checkEnv.js` + `bin/check-env.js` (`xeplr-check-env --file ./env.required.js`)
+- `lib/checkEnv.js` + `bin/check-env.js` (`xeplr-check-env --file ./env.required.js`); `withSetup()` — with `options.setup` (a `@xeplr/setup` schema) never exits: `{ setupMode, missing, features }`
 - `http.js` → `init(port, name, handler)`; `lib/server.js` → `createServer()`, `normalizePort()`
 - `lib/requestLogger.js` — old file logger; not exported or used (createApp uses `@xeplr/logs`)
 - `examples/department-api.js`; `test.js` (root) — stale script, not run by `npm test`
@@ -33,6 +34,7 @@ Request → `createApp` middleware chain → `remoteAuthMiddleware` (public path
 - SSE topic policy → `lib/sse.js → defaultAuthorizeTopics()`
 
 ## Rules and traps
+- `@xeplr/setup` is an optional peer, required lazily only when `setup` is passed; apps without it keep `process.exit(1)` on a missing setting.
 - Auth is on unless `auth: false`; without `AUTH_URL` (or `auth.url` / `auth.middleware`) `createApp` THROWS. Never default the URL.
 - The gate fails CLOSED: auth unreachable or an old auth (no `state`, tenant not `checked`) → 503, never pass-through.
 - A revoked token works up to `cacheSeconds` in this process; responses carrying `X-New-Token` are never cached.
@@ -43,4 +45,4 @@ Request → `createApp` middleware chain → `remoteAuthMiddleware` (public path
 - Objection errors are matched by `err.name` (two copies of objection can coexist in a monorepo).
 
 ## Test
-- `npm test` (`node --test test/*.test.js`) — no DB/Redis; a stand-in auth server is started in-process. `tenant-gate.test.js` sets a temp `XEPLR_DATA_DIR` and needs devDeps `@xeplr/db` + `multer`. Files: `auth-gate`, `tenant-gate`, `require-api`, `raw-body`, `generic-errors`, `sse`, `sse-ticket`.
+- `npm test` (`node --test test/*.test.js`) — no DB/Redis; a stand-in auth server is started in-process. `tenant-gate.test.js` sets a temp `XEPLR_DATA_DIR` and needs devDeps `@xeplr/db` + `multer`. Files: `auth-gate`, `setup-mode` (needs devDep `@xeplr/setup`), `tenant-gate`, `require-api`, `raw-body`, `generic-errors`, `sse`, `sse-ticket`.

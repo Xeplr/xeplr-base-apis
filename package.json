@@ -1,7 +1,7 @@
 {
   "name": "@xeplr/base-apis",
   "version": "3.0.5",
-  "description": "Base API bootstrapper — Express and plain HTTP server factories with middleware injection",
+  "description": "Base API bootstrapper \u2014 Express and plain HTTP server factories with middleware injection",
   "main": "index.js",
   "bin": {
     "xeplr-check-env": "./bin/check-env.js"
@@ -41,13 +41,17 @@
   "peerDependencies": {
     "@xeplr/db": "^1.1.0",
     "express": "^4.0.0 || ^5.0.0",
-    "multer": "^2.3.0"
+    "multer": "^2.3.0",
+    "@xeplr/setup": "^0.1.0"
   },
   "peerDependenciesMeta": {
     "multer": {
       "optional": true
     },
     "@xeplr/db": {
+      "optional": true
+    },
+    "@xeplr/setup": {
       "optional": true
     }
   },
@@ -56,6 +60,7 @@
   },
   "devDependencies": {
     "@xeplr/db": "^1.1.0",
-    "multer": "^2.5.0"
+    "multer": "^2.5.0",
+    "@xeplr/setup": "^0.1.0"
   }
 }

@@ -80,7 +80,8 @@ createApp(3000, 'myapp', {
 
 | option | |
 |---|---|
-| `requiredEnv` | variable names; any missing → message and `process.exit(1)` before anything starts |
+| `requiredEnv` | variable names; any missing → message and `process.exit(1)` before anything starts (unless `setup` is given) |
+| `setup` | `{ schema, envFile, codeFile?, alsoWrite?, title?, onDone? }` — opt into **setup mode** (`@xeplr/setup`, see below): a missing setting never stops the process |
 | `auth` | the gate — see below. **On when omitted** |
 | `middleware` | array, mounted after the gate |
 | `rawBodyPaths` | path prefixes whose body is also kept byte for byte as `req.rawBody` (a `Buffer`) — see below |
@@ -242,7 +243,7 @@ Responses use `@xeplr/utils`' shape: `{ code, message, error, dataArray, updated
 checkEnv(['XEPLR_DB_CONNECTION', 'AUTH_URL'], { appName: 'myapp' })
 ```
 
-Options: `appName`, `exit` (default `true` — `process.exit(1)` on failure), `throw` (throw instead), `silent` (no success line). Returns `{ ok, missing }`.
+Options: `appName`, `exit` (default `true` — `process.exit(1)` on failure), `throw` (throw instead), `silent` (no success line), `setup` (a `@xeplr/setup` schema — never exits; see "Setup mode" below). Returns `{ ok, missing }` (with `setup`: also `setupMode`, `features`).
 
 ```sh
 npx xeplr-check-env                          # checks ./env.required.js
@@ -250,6 +251,21 @@ npx xeplr-check-env --file ./env.list.js --name myapp
 ```
 
 The same check at build time. It reads `process.env` only; load the `.env` first (e.g. `dotenv-cli`).
+
+### Setup mode: a deploy never fails because of settings
+
+With `setup: schema` (a [`@xeplr/setup`](https://www.npmjs.com/package/@xeplr/setup) schema — install it beside this package) `checkEnv` never exits:
+
+- **core settings missing** → `{ ok: false, setupMode: true, missing, features }`. `createApp` then builds **no app**: it serves the setup page on the same port (`/setup`, behind a one-time code in a 0600 file beside the env file; everything else 503 `SETUP_REQUIRED`) and returns `{ app: null, server: null, setupMode: true, ready }`, `ready` resolving to `{ server, codeFile, close }`. Once the page is saved the process exits 75 and its service manager starts it again as the app.
+- **only a feature's settings missing** → the app runs; each such feature is logged off, and `GET /setup/status` (served before the auth gate, names and labels only — never values) says which features need which settings, for the UI.
+- names in `requiredEnv` the schema does not describe count as core.
+
+Apps that do not pass `setup` keep the old behaviour (`process.exit(1)`).
+
+```js
+var out = createApp(process.env.PORT, 'api', { requiredEnv: required, setup: { schema: schema, envFile: file } });
+if (out.setupMode) return;          // the setup page is serving; nothing else starts
+```
 
 `gateRequiredEnv` is separate from any plain `requiredEnv` on purpose: only an app using the default gate needs `AUTH_URL`; one with `auth: false` or its own `middleware` would have to invent a value.
 
@@ -302,7 +318,7 @@ broadcast({ type: 'cache-clear' })   // from a worker: relayed to every other wo
 npm test
 ```
 
-The auth gate against a stand-in auth service (refusal to boot, 401 / 503, public paths, caching, `X-New-Token`), SSE publish and subscribe, and ticket-authorised SSE. `tenant-gate.test.js`: the gate naming the company and workspace, refusing a non-member before the app sees the request, refusing an auth that did not check, caching per company; a real multipart upload landing in the company's own `uploads/` and served back only to it; `createApp`'s uploads no longer public; `sendTenantFile` refusing another company's name, a path out and no tenant. `raw-body.test.js`: a `rawBodyPaths` route gets the exact bytes a provider signed (JSON, form and other types), and every other path does not.
+The auth gate against a stand-in auth service (refusal to boot, 401 / 503, public paths, caching, `X-New-Token`), SSE publish and subscribe, and ticket-authorised SSE. `tenant-gate.test.js`: the gate naming the company and workspace, refusing a non-member before the app sees the request, refusing an auth that did not check, caching per company; a real multipart upload landing in the company's own `uploads/` and served back only to it; `createApp`'s uploads no longer public; `sendTenantFile` refusing another company's name, a path out and no tenant. `raw-body.test.js`: a `rawBodyPaths` route gets the exact bytes a provider signed (JSON, form and other types), and every other path does not. `setup-mode.test.js`: `checkEnv` with a schema returning `setupMode` instead of exiting, `createApp` serving the real setup page (503 elsewhere, the code required) when core settings are missing, and `/setup/status` answering before the gate when they are not. Needs `@xeplr/setup` (a devDependency).
 
 ## License
 
