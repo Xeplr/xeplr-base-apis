@@ -29,13 +29,14 @@ test('checkEnv with setup: core missing → setupMode, no exit', function(t) {
     var log = quiet();
     var r = checkEnv(['XBA_T_DB_NAME', 'XBA_T_EXTRA'], { appName: 'api', setup: schema(), log: log });
     assert.deepStrictEqual(r.setupMode, true);
-    assert.deepStrictEqual(r.missing.sort(), ['XBA_T_DB_NAME', 'XBA_T_EXTRA']);
+    assert.deepStrictEqual(r.missing.sort(), ['XBA_T_DB_NAME', 'XBA_T_EXTRA', 'XBA_T_SECRET']);
     assert.deepStrictEqual(r.features, { automl: ['XBA_T_ML'] });
     assert.match(log.lines.join('\n'), /setup mode: open \/setup/);
     assert.match(log.lines.join('\n'), /automl is off until it has its settings: XBA_T_ML/);
 
     process.env.XBA_T_DB_NAME = 'db';
     process.env.XBA_T_EXTRA = '1';
+    process.env.XBA_T_SECRET = 's';
     var log2 = quiet();
     var ok = checkEnv(['XBA_T_DB_NAME', 'XBA_T_EXTRA'], { appName: 'api', setup: { schema: schema() }, log: log2 });
     assert.strictEqual(ok.ok, true);
