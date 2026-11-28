@@ -1,7 +1,7 @@
 {
   "name": "@xeplr/base-apis",
-  "version": "3.0.5",
-  "description": "Base API bootstrapper \u2014 Express and plain HTTP server factories with middleware injection",
+  "version": "3.1.0",
+  "description": "Base API bootstrapper — Express and plain HTTP server factories with middleware injection",
   "main": "index.js",
   "bin": {
     "xeplr-check-env": "./bin/check-env.js"
