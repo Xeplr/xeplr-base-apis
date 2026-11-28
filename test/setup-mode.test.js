@@ -70,6 +70,38 @@ test('createApp with setup: core missing → the setup page on the app port', as
   assert.throws(function() { createApp(0, 'api', { setup: {} }); }, /needs \{ schema, envFile \}/);
 });
 
+test('createApp with setup: core present but a value unusable (invalid) → setup mode', async function(t) {
+  t.after(clean);
+  clean();
+  process.env.XBA_T_DB_NAME = 'db';
+  process.env.XBA_T_SECRET = 'x';
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xba-setup-inv-'));
+  var envFile = path.join(dir, 'production.env');
+  fs.writeFileSync(envFile, 'XBA_T_DB_NAME=db\nXBA_T_SECRET=x\n');
+  var r = createApp(0, 'api', { setup: { schema: schema(), envFile: envFile, host: '127.0.0.1', log: quiet(), invalid: [{ name: 'XBA_T_DB_NAME', reason: 'XBA_T_DB_NAME: no such database' }] } });
+  assert.strictEqual(r.setupMode, true);
+  var s = await r.ready;
+  t.after(function() { return s.close(); });
+  var st = await (await fetch('http://127.0.0.1:' + s.server.address().port + '/setup/status')).json();
+  assert.deepStrictEqual(st.problems, [{ name: 'XBA_T_DB_NAME', reason: 'XBA_T_DB_NAME: no such database' }]);
+});
+
+test('checkEnv with setup: a wrong feature value is logged with its reason', function(t) {
+  t.after(clean);
+  clean();
+  process.env.XBA_T_DB_NAME = 'db';
+  process.env.XBA_T_SECRET = 'x';
+  process.env.XBA_T_ML = 'lots';
+  var s = setupLib.fromRequired({ core: ['XBA_T_DB_NAME', 'XBA_T_SECRET'], automl: ['XBA_T_ML'] }, {
+    XBA_T_ML: { validate: function(v) { return /^\d+$/.test(v) ? null : 'a whole number of MB'; } }
+  });
+  var log = quiet();
+  var r = checkEnv([], { appName: 'api', setup: s, log: log });
+  assert.strictEqual(r.ok, true);
+  assert.match(log.lines.join('\n'), /automl is off until it has its settings: XBA_T_ML: a whole number of MB/);
+  assert.ok(!log.lines.join('\n').includes('lots'));
+});
+
 test('createApp with setup: core present → the app, /setup/status before the gate', async function(t) {
   t.after(clean);
   clean();

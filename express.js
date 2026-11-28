@@ -14,7 +14,8 @@ var logs = require('@xeplr/logs');
  * @param {string}        appName    - Service name (used for debug namespace and console logs)
  * @param {object}        [options]  - Configuration options
  * @param {string[]}      [options.requiredEnv]   - Mandatory env var names; missing ones abort startup (unless options.setup)
- * @param {object}        [options.setup]         - Opt into setup mode (@xeplr/setup): { schema, envFile, codeFile, alsoWrite, title, onDone }.
+ * @param {object}        [options.setup]         - Opt into setup mode (@xeplr/setup): { schema, envFile, codeFile, alsoWrite, invalid, title, onDone }.
+ *                                                  `invalid` (from setup.verify): core values set but unusable → setup mode too.
  *                                                  Core settings missing → NO app: the setup page is served on `port` and this
  *                                                  returns { app: null, server: null, setupMode: true, ready: Promise<{ server }> }.
  *                                                  Otherwise the app runs, features with missing settings are logged off, and
@@ -65,7 +66,9 @@ function createApp(port, appName, options) {
     if (!options.setup.schema) throw new Error('[' + appName + '] createApp: options.setup needs { schema, envFile }');
     setupLib = require('@xeplr/setup');
     var state = checkEnv(options.requiredEnv || [], { appName: appName, setup: options.setup.schema });
-    if (state.setupMode) {
+    // `invalid`: core values found set but unusable by a check the app ran
+    // itself (setup.verify — an encrypted login this key cannot read).
+    if (state.setupMode || (options.setup.invalid || []).length) {
       var ready = setupLib.serve(Object.assign({ port: port, appName: appName }, options.setup));
       return { app: null, server: null, setupMode: true, ready: ready };
     }

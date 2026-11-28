@@ -8,7 +8,7 @@ it asks `@xeplr/auth`'s `/verify` over HTTP (auth requires this package, so no r
 
 ## Where things are
 - `index.js` — exports + `gateRequiredEnv` (`AUTH_URL`)
-- Setup mode (`options.setup`): `express.js → createApp()` checks first; core missing → `@xeplr/setup` `serve()` on the same port, returns `{ app: null, setupMode: true, ready }`; else `GET /setup/status` mounted BEFORE the auth gate
+- Setup mode (`options.setup`): `express.js → createApp()` checks first; core missing or `setup.invalid` non-empty → `@xeplr/setup` `serve()` on the same port, returns `{ app: null, setupMode: true, ready }`; else `GET /setup/status` mounted BEFORE the auth gate
 - `express.js` → `createApp(port, appName, options)` — middleware order: checkEnv → `@xeplr/logs` requestLogger → views → cors → json/urlencoded (+ `rawBodyPaths` → `req.rawBody`) → cookies → static → AUTH GATE → `options.middleware` → upload → SSE → `options.routes` → 404 → error handler → `lib/server.js createServer()`
 - `lib/remoteAuth.js` → `remoteAuth(config)` — asks `<url>/auth/api/verify` with `x-verify-method/path/tenant`; sets `req.user`, `req.access`; per-process cache (`cacheSeconds`, default 5) + in-flight de-dupe; `REFUSALS` codes; `tenantOf(req)` builds the company/workspace from `@xeplr/db` `getMtConfig()`
 - `lib/requireApi.js` → `requireApi(name)` — 403 unless `req.access.apis` contains the `apis` row name

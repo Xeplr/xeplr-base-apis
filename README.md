@@ -259,6 +259,8 @@ With `setup: schema` (a [`@xeplr/setup`](https://www.npmjs.com/package/@xeplr/se
 - **core settings missing** → `{ ok: false, setupMode: true, missing, features }`. `createApp` then builds **no app**: it serves the setup page on the same port (`/setup`, behind a one-time code in a 0600 file beside the env file; everything else 503 `SETUP_REQUIRED`) and returns `{ app: null, server: null, setupMode: true, ready }`, `ready` resolving to `{ server, codeFile, close }`. Once the page is saved the process exits 75 and its service manager starts it again as the app.
 - **only a feature's settings missing** → the app runs; each such feature is logged off, and `GET /setup/status` (served before the auth gate, names and labels only — never values) says which features need which settings, for the UI.
 - names in `requiredEnv` the schema does not describe count as core.
+- a value set but wrong (a typo in a feature's switch, limits that contradict each other) turns its feature off; the log and `/setup/status` give the reason, never the value.
+- `setup.invalid` — core values the app found unusable itself (`setup.verify()`, e.g. an encrypted login this key cannot read): setup mode too, and the page asks for them again.
 
 Apps that do not pass `setup` keep the old behaviour (`process.exit(1)`).
 
