@@ -81,7 +81,7 @@ createApp(3000, 'myapp', {
 | option | |
 |---|---|
 | `requiredEnv` | variable names; any missing → message and `process.exit(1)` before anything starts (unless `setup` is given) |
-| `setup` | `{ schema, envFile, codeFile?, alsoWrite?, title?, onDone? }` — opt into **setup mode** (`@xeplr/setup`, see below): a missing setting never stops the process |
+| `setup` | `{ schema, envFile, codeFile?, alsoWrite?, invalid?, env?, title?, onDone? }` (`env`: the settings as found at boot, for `/setup/status`) — opt into **setup mode** (`@xeplr/setup`, see below): a missing setting never stops the process |
 | `auth` | the gate — see below. **On when omitted** |
 | `middleware` | array, mounted after the gate |
 | `rawBodyPaths` | path prefixes whose body is also kept byte for byte as `req.rawBody` (a `Buffer`) — see below |

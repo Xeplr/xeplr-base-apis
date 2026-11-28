@@ -109,7 +109,7 @@ test('createApp with setup: core present → the app, /setup/status before the g
   process.env.XBA_T_SECRET = 'x';
   var r = createApp(0, 'api', {
     log: false, auth: { url: 'http://127.0.0.1:9' },   // nothing answers there: a gated route would 503
-    setup: { schema: schema(), envFile: '/nonexistent/production.env' },
+    setup: { schema: schema(), envFile: '/nonexistent/production.env', env: { XBA_T_DB_NAME: 'db', XBA_T_SECRET: 'x', XBA_T_ML: '' } },
     routes: { '/x': function(req, res) { res.json({ reached: true }); } }
   });
   assert.strictEqual(r.setupMode, false);

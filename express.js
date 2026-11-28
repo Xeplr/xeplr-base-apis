@@ -153,7 +153,7 @@ function createApp(port, appName, options) {
   // friends — runs with req.user already established.
   // Which features are off for a missing setting — read by the UI, before
   // anyone has signed in (the sign-in page itself may need to say it).
-  if (setupLib) app.get('/setup/status', setupLib.statusHandler(options.setup.schema));
+  if (setupLib) app.get('/setup/status', setupLib.statusHandler(options.setup.schema, { env: options.setup.env }));
 
   if (options.auth !== false) {
     var authCfg = (options.auth === true || options.auth == null) ? {} : options.auth;
