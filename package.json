@@ -42,7 +42,7 @@
     "@xeplr/db": "^1.1.0",
     "express": "^4.0.0 || ^5.0.0",
     "multer": "^2.3.0",
-    "@xeplr/setup": "^0.1.1 || ^0.2.0"
+    "@xeplr/setup": ">=0.1.1 <1.0.0"
   },
   "peerDependenciesMeta": {
     "multer": {
@@ -61,6 +61,6 @@
   "devDependencies": {
     "@xeplr/db": "^1.1.0",
     "multer": "^2.5.0",
-    "@xeplr/setup": "^0.1.1 || ^0.2.0"
+    "@xeplr/setup": ">=0.1.1 <1.0.0"
   }
 }
