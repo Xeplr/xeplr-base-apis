@@ -234,6 +234,8 @@ A connection whose limit cannot be reset is discarded, not reused. The same help
 | `deleted: true` | `isActive = false` |
 | a key matching a child `key` | processed recursively; the child's `foreignKey` is set to the parent id |
 
+**A body never says who owns a row.** `mtId1`–`mtId4`, `applicationId`, `recordCreatedBy`, `recordModifiedBy`, `recordCreatedDate` and `recordModifiedDate` are dropped from every entry before insert or patch (`genericController.SERVER_FIELDS`). The company and workspace come from the request (its headers, checked by the auth gate), through `@xeplr/db`'s BaseModel, which also refuses a row that still names another tenant. Without this, a body with `mtId1: '*'` made a row every company's, a known company id planted it there, a patch moved a row away, and a job's `recordCreatedBy` made it run as somebody else.
+
 Every query carries `.context({ user: req.user, afterCommit: [] })`. A model hook that must write to **another connection** pushes a function onto `afterCommit` instead of writing inline: the callbacks run only after the transaction commits, so a later failure in the same changeset cannot leave an orphan behind. A failing callback is logged, not returned.
 
 ### Responses and errors
@@ -246,6 +248,7 @@ Responses use `@xeplr/utils`' shape: `{ code, message, error, dataArray, updated
 | `UniqueViolationError`, `ForeignKeyViolationError` | 409 |
 | `NotNullViolationError` (`<column> is required`), `CheckViolationError`, `DataError` | 400 |
 | `NotFoundError` | 404 |
+| an error with `status: 403` and a `code` (a model hook's refusal, e.g. `@xeplr/db`'s `TENANT_MISMATCH`) | 403 with its message |
 | anything else | 500 |
 
 ## checkEnv
@@ -339,7 +342,9 @@ The auth gate against a stand-in auth service (refusal to boot, 401 / 503, publi
 BASE_APIS_TEST_PG='{"host":"localhost","port":5432,"user":"me","password":""}' npm test
 ```
 
-It creates and drops its own scratch database and proves the database stopped — the slow query is gone from `pg_stat_activity` after the client disconnects, and after its time limit — and that the connection returns to the pool with `statement_timeout` reset.
+`save-server-fields.test.js` uses the same Postgres: through a real Express app and `mtMiddleware`, a new row whose body names `mtId1: '*'` or another company lands in the request's company with no maker taken from the body, a patch naming another company or maker changes neither, and another company's row id cannot be patched.
+
+`list-stoppable.test.js` creates and drops its own scratch database and proves the database stopped — the slow query is gone from `pg_stat_activity` after the client disconnects, and after its time limit — and that the connection returns to the pool with `statement_timeout` reset.
 
 ## License
 
