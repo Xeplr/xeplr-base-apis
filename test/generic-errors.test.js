@@ -38,3 +38,10 @@ test('a jsonSchema ValidationError says Validation failed', async function () {
   assert.strictEqual(r.status, 422);
   assert.strictEqual(r.body.message, 'Validation failed');
 });
+
+test('a hook\'s 403 refusal (TENANT_MISMATCH) is a 403 with its sentence, not a 500', async function () {
+  var err = Object.assign(new Error('Refused: the row names mtId1 "compB" but the request is for "compA"'), { status: 403, code: 'TENANT_MISMATCH' });
+  var r = await answer(err);
+  assert.strictEqual(r.status, 403);
+  assert.match(r.body.message, /compB/);
+});
