@@ -55,6 +55,8 @@ test('list() queries are stoppable', { skip: !PG && 'BASE_APIS_TEST_PG not set' 
   app.get('/slow', function (req, res) { list(req, res, SlowThing); });
   app.get('/slow-limited', function (req, res) { list(req, res, SlowThing, null, { timeoutMs: 500 }); });
   app.get('/things', function (req, res) { list(req, res, Thing); });
+  // A caller narrowing the rows passes only a query() (BI's company list).
+  app.get('/narrowed', function (req, res) { list(req, res, { query: function () { return Thing.query().where('id', '>', 1); } }); });
   server = http.createServer(app).listen(0);
   base = 'http://127.0.0.1:' + server.address().port;
 
@@ -94,5 +96,12 @@ test('list() queries are stoppable', { skip: !PG && 'BASE_APIS_TEST_PG not set' 
     assert.strictEqual(Number(paged.pagination.total), 3);
     var all = await (await fetch(base + '/things?limit=0')).json();
     assert.strictEqual(all.dataArray.length, 3);
+  });
+
+  await t.test('a caller passing only query() (no knex of its own) still lists', async function () {
+    var narrowed = await (await fetch(base + '/narrowed?limit=0')).json();
+    assert.strictEqual(narrowed.dataArray.length, 2, JSON.stringify(narrowed));
+    var paged = await (await fetch(base + '/narrowed?limit=1')).json();
+    assert.strictEqual(Number(paged.pagination.total), 2);
   });
 });
