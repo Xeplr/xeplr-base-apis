@@ -76,7 +76,7 @@ createApp(3000, 'myapp', {
 
 ## createApp
 
-`createApp(port, appName, options)` listens on `port` (a number or a named pipe) and returns `{ app, server }`. `EADDRINUSE` / `EACCES` print a message and exit.
+`createApp(port, appName, options)` listens on `port` (a number or a named pipe) and returns `{ app, server, mount, catalogsRegistered }`. `EADDRINUSE` / `EACCES` print a message and exit.
 
 | option | |
 |---|---|
@@ -85,7 +85,7 @@ createApp(3000, 'myapp', {
 | `auth` | the gate — see below. **On when omitted** |
 | `middleware` | array, mounted after the gate |
 | `rawBodyPaths` | path prefixes whose body is also kept byte for byte as `req.rawBody` (a `Buffer`) — see below |
-| `routes` | `{ '/path': router }` |
+| `routes` | `{ '/path': router }`, or `{ '/path': { router, catalog } }` to register what it serves with auth — see [Every route is registered](#every-route-is-registered) |
 | `log` | `@xeplr/logs` settings (`logDir` `'./logs'`, `fatalThreshold`, `emailThreshold`, `emailTo`, `emailService`), or `false` |
 | `corsOptions` | passed to `cors` (default: allow all) |
 | `staticDir` | `express.static` directory |
@@ -153,6 +153,34 @@ Why on by default: a service that forgot to configure auth used to boot clean, p
 - **A burst makes one call.** Requests with the same token, method and path that arrive while a check is on its way share its answer: ten at once, one call to auth. This holds with `cacheSeconds: 0` too.
 - **`cacheSeconds` (default 5)** caches each answer (allowed or refused) per token, method, path **and company named**, per process — another company with the same token is asked about afresh; a revoked token or a changed mapping takes that long to reach here. `0` checks every request.
 - **`X-New-Token` is forwarded** (with `Access-Control-Expose-Headers`) when the auth service slides a token, to every request in the burst that shared the check, so none is rejected because the token changed. That answer is **not cached** — otherwise the next requests would be answered from memory without telling the client to switch, and it would be logged out when the window closed.
+
+### Every route is registered
+
+A router can carry its **catalog**: the groups it uses and every route with its group. A package (jobs, workflow, factory…) exports one beside its router; an app writes one for its own routers.
+
+```js
+var made = createApp(port, 'my-app', {
+  routes: { '/jobs': { router: jobs.router(cfg), catalog: jobs.catalog } }
+});
+made.mount('/reports', reportsRouter, reportsCatalog);   // a router added later: same thing
+```
+
+```js
+// a catalog: paths are inside the router; the app's prefix goes in front
+{ source: '@xeplr/jobs',
+  groups: ['jobs:view', 'jobs:run'],
+  routes: [{ method: 'GET', path: '/runs/:id', group: 'jobs:view' },
+           { method: 'POST', path: '/trigger', group: 'jobs:run' },
+           { method: 'GET', path: '/health', public: true }],
+  menus:  [{ name: 'Jobs', group: 'jobs:view' }] }
+```
+
+- **Once the server is up, each catalog is sent to auth** (`POST /auth/api/catalog/register`, @xeplr/auth 1.9) with the prefix put in front of every path: `GET /jobs/runs/:id`. Auth adds the rows it lacks, **mapped to Super Admin only**, and never changes one it has. The app grants each group to its own roles in its `migrations-auth/` (by group name, which has no prefix) or on the Access Matrix.
+- **Nobody writes path rows by hand**, and a package needs no migration for them: the same package under `/jobs` in one app and `/ops/jobs` in another gets the right rows in each.
+- **Auth not up yet** (it often starts beside the app): tried again, waiting 1 s, then twice as long each time up to a minute, until it is taken. **A catalog auth refuses as wrong** (a route naming a group it did not declare, say) is logged as an error and not retried. `catalogsRegistered` settles when every catalog given to `createApp` was taken or refused.
+- **The token:** a catalog token from `@xeplr/auth`'s `createCatalogToken`, loaded when needed (auth requires this package, so never at the top). The app must share auth's Redis and `REDIS_PREFIX`, as it already does for sessions. Or pass `auth.catalogToken: async (appName) => token`. With neither, `createApp` refuses to start.
+- **A router with no catalog** is served as before, with a warning that its routes are not registered. Auth answers those as open today; once auth refuses unknown routes, they will be refused.
+- `mount()` serves a router added after `createApp` returns before the 404 handler.
 
 ### Uploads
 
@@ -343,6 +371,8 @@ BASE_APIS_TEST_PG='{"host":"localhost","port":5432,"user":"me","password":""}' n
 ```
 
 `save-server-fields.test.js` uses the same Postgres: through a real Express app and `mtMiddleware`, a new row whose body names `mtId1: '*'` or another company lands in the request's company with no maker taken from the body, a patch naming another company or maker changes neither, and another company's row id cannot be patched.
+
+`catalog-register.test.js` uses the same Postgres and Redis on localhost, with the **real** `@xeplr/auth` (a devDependency) in-process on a scratch database: a router mounted with its catalog is served and its rows land under the prefix, mapped to Super Admin (a Viewer is refused until granted); one package under two prefixes gets both; a router mounted later is served and registered; an app started before auth registers once auth comes up; a wrong catalog is refused and not retried; a router with no catalog is said to be unregistered.
 
 `list-stoppable.test.js` creates and drops its own scratch database and proves the database stopped — the slow query is gone from `pg_stat_activity` after the client disconnects, and after its time limit — and that the connection returns to the pool with `statement_timeout` reset.
 

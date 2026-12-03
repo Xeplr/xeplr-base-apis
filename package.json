@@ -40,9 +40,9 @@
   },
   "peerDependencies": {
     "@xeplr/db": "^1.1.0",
+    "@xeplr/setup": ">=0.1.1 <1.0.0",
     "express": "^4.0.0 || ^5.0.0",
-    "multer": "^2.3.0",
-    "@xeplr/setup": ">=0.1.1 <1.0.0"
+    "multer": "^2.3.0"
   },
   "peerDependenciesMeta": {
     "multer": {
@@ -59,8 +59,9 @@
     "test": "node --test test/*.test.js"
   },
   "devDependencies": {
+    "@xeplr/auth": "^1.9.0",
     "@xeplr/db": "^1.1.0",
-    "multer": "^2.5.0",
-    "@xeplr/setup": ">=0.1.1 <1.0.0"
+    "@xeplr/setup": ">=0.1.1 <1.0.0",
+    "multer": "^2.5.0"
   }
 }

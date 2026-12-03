@@ -9,7 +9,8 @@ it asks `@xeplr/auth`'s `/verify` over HTTP (auth requires this package, so no r
 ## Where things are
 - `index.js` — exports + `gateRequiredEnv` (`AUTH_URL`)
 - Setup mode (`options.setup`): `express.js → createApp()` checks first; core missing or `setup.invalid` non-empty → `@xeplr/setup` `serve()` on the same port, returns `{ app: null, setupMode: true, ready }`; else `GET /setup/status` mounted BEFORE the auth gate
-- `express.js` → `createApp(port, appName, options)` — middleware order: checkEnv → `@xeplr/logs` requestLogger → views → cors → json/urlencoded (+ `rawBodyPaths` → `req.rawBody`) → cookies → static → AUTH GATE → `options.middleware` → upload → SSE → `options.routes` → 404 → error handler → `lib/server.js createServer()`
+- `express.js` → `createApp(port, appName, options)` — middleware order: checkEnv → `@xeplr/logs` requestLogger → views → cors → json/urlencoded (+ `rawBodyPaths` → `req.rawBody`) → cookies → static → AUTH GATE → `options.middleware` → upload → SSE → `options.routes` (all through one `mounted` router, so `mount()` after return still precedes the 404; `{ router, catalog }` entries queue their catalog, sent after `createServer`) → 404 → error handler → `lib/server.js createServer()`
+- `lib/catalog.js` — `checkShape()`, `withPrefix()` (pure), `registrar({ url, token, appName })` → `send()` (POST auth `/auth/api/catalog/register`, retries 1 s doubling to 60 s, 400 = refused, no retry), `tokenMaker()` (`auth.catalogToken` or lazy `@xeplr/auth` `createCatalogToken`)
 - `lib/remoteAuth.js` → `remoteAuth(config)` — asks `<url>/auth/api/verify` with `x-verify-method/path/tenant`; sets `req.user`, `req.access`; per-process cache (`cacheSeconds`, default 5) + in-flight de-dupe; `REFUSALS` codes; `tenantOf(req)` builds the company/workspace from `@xeplr/db` `getMtConfig()`
 - `lib/requireApi.js` → `requireApi(name)` — 403 unless `req.access.apis` contains the `apis` row name
 - `lib/genericRoute.js` → `genericRoute(hierarchy, { auth })` — `GET /`, `GET /:id`, `POST /save`, `POST /delete`; `resolveAuth()`, `buildGraph()`
@@ -26,6 +27,7 @@ it asks `@xeplr/auth`'s `/verify` over HTTP (auth requires this package, so no r
 Request → `createApp` middleware chain → `remoteAuthMiddleware` (public path? cache? → `ask()` auth `/verify`) → `apply()` (401 / 403 refused / 503 unavailable / next with `req.user`, `req.access`, `X-New-Token`) → app middleware (e.g. `mtMiddleware`) → route → `requireApi(name)` → handler.
 
 ## To change X, edit Y
+- How a router's catalog reaches auth (prefix, retries, token) → `lib/catalog.js`; when it is sent → `express.js` routes block + end of `createApp`
 - Middleware order or a new `createApp` option → `express.js → createApp()` (and README → createApp)
 - What the gate sends/accepts from auth → `lib/remoteAuth.js → ask()` / `apply()`; must match `@xeplr/auth` `/verify`
 - Tenant header levels sent for membership → `tenantOf()`
@@ -43,8 +45,9 @@ Request → `createApp` middleware chain → `remoteAuthMiddleware` (public path
 - `sse.handler` is unauthenticated; production uses `createHandler`. Timers here are `.unref()`ed.
 - `genericController.list()` is stoppable (workspace "No query runs that nobody needs"): it holds ONE connection per request so a close cancels that backend; `getById()`/`save()` are not yet. A connection whose `RESET statement_timeout` fails is marked `__knex__disposed`, never reused.
 - `save()` drops `SERVER_FIELDS` (mtId1-4, applicationId, record* audit) from every entry: tenant and maker never come from a body. A hook error with `status 403` + `code` answers 403 (`sendError`).
+- `lib/catalog.js` must never `require('@xeplr/auth')` at the top (cycle: auth requires base-apis); `tokenMaker()` loads it only when a catalog is mounted.
 - Packages pinned to base-apis `^2` (auth, email, imports, jobs at the time) carry their own nested copy, so a fix here reaches their routes only once they move to `^3`.
 - Objection errors are matched by `err.name` (two copies of objection can coexist in a monorepo).
 
 ## Test
-- `npm test` (`node --test test/*.test.js`) — no DB/Redis; a stand-in auth server is started in-process. `tenant-gate.test.js` sets a temp `XEPLR_DATA_DIR` and needs devDeps `@xeplr/db` + `multer`. `list-stoppable.test.js` needs `BASE_APIS_TEST_PG` (JSON, e.g. `{"host":"localhost","port":5432,"user":"vikasbhandari","password":""}`); creates/drops a scratch DB, checks `pg_stat_activity`; skipped without it. `save-server-fields.test.js` (same PG var): body tenant/maker dropped on insert and patch. Files: `auth-gate`, `setup-mode` (needs devDep `@xeplr/setup`), `tenant-gate`, `require-api`, `raw-body`, `generic-errors`, `sse`, `sse-ticket`.
+- `npm test` (`node --test test/*.test.js`) — no DB/Redis; a stand-in auth server is started in-process. `tenant-gate.test.js` sets a temp `XEPLR_DATA_DIR` and needs devDeps `@xeplr/db` + `multer`. `list-stoppable.test.js` needs `BASE_APIS_TEST_PG` (JSON, e.g. `{"host":"localhost","port":5432,"user":"vikasbhandari","password":""}`); creates/drops a scratch DB, checks `pg_stat_activity`; skipped without it. `save-server-fields.test.js` (same PG var): body tenant/maker dropped on insert and patch. `catalog-register.test.js` (same PG var + Redis): real `@xeplr/auth` devDep in-process on a scratch DB. Files: `auth-gate`, `setup-mode` (needs devDep `@xeplr/setup`), `tenant-gate`, `require-api`, `raw-body`, `generic-errors`, `sse`, `sse-ticket`.

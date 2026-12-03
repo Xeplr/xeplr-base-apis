@@ -20,7 +20,11 @@ var logs = require('@xeplr/logs');
  *                                                  returns { app: null, server: null, setupMode: true, ready: Promise<{ server }> }.
  *                                                  Otherwise the app runs, features with missing settings are logged off, and
  *                                                  GET /setup/status is served before the auth gate (names only, never values).
- * @param {object}        [options.routes]        - Route map: { '/path': router }
+ * @param {object}        [options.routes]        - Route map: { '/path': router } or { '/path': { router, catalog } }.
+ *                                                  With a catalog (lib/catalog.js), the routes are registered with
+ *                                                  auth at startup, with '/path' put in front of each; without one
+ *                                                  they are not, and a warning says so. createApp also returns
+ *                                                  mount(path, router, catalog) for routers added later.
  * @param {object|false}  [options.auth]          - THE GATE, ON BY DEFAULT.
  *   Omit it and every route requires a valid token, validated by asking the
  *   auth service at AUTH_URL. Boot fails if that address is not set, rather
@@ -29,6 +33,7 @@ var logs = require('@xeplr/logs');
  *     { publicPaths }    path prefixes that skip the gate, e.g. ['/public/']
  *     { cacheSeconds }   per-process cache of validated tokens (default 5, 0 off)
  *     { middleware }     supply your own gate instead of the HTTP one
+ *     { catalogToken }   async (appName) => a catalog token; default: @xeplr/auth's createCatalogToken
  *     false              this service is public ON PURPOSE
  * @param {Function[]}    [options.middleware]     - Middleware to apply before routes (runs AFTER the auth gate)
  * @param {string[]}      [options.rawBodyPaths]  - Path prefixes whose body is also kept, byte for byte, as
@@ -244,9 +249,49 @@ function createApp(port, appName, options) {
   }
 
   // ── Routes ──
+  // Each one either carries its catalog (what it serves, by group), which is
+  // registered with auth once the server is up, or is said to have none.
+  var catalogLib = require('./lib/catalog');
+  // Every mounted router lives in this one, placed here, so a router mounted
+  // after createApp returns still comes before the 404 handler.
+  var mounted = express.Router();
+  app.use(mounted);
+  var pending = [];        // prefixed catalogs waiting for the registrar
+  var registrar = null;    // made on first use: needs the auth address and a token
+  var catalogAuth = (options.auth && typeof options.auth === 'object') ? options.auth : {};
+  var catalogLog = { info: console.log, warn: console.warn, error: console.error };
+  function registrarFor() {
+    if (registrar) return registrar;
+    var url = catalogAuth.url || process.env.AUTH_URL;
+    if (!url) {
+      throw new Error('[' + appName + '] a route was mounted with a catalog, so it is registered with auth, ' +
+        'and that needs the auth service address: set AUTH_URL or pass options.auth = { url }.');
+    }
+    registrar = catalogLib.registrar({ url: url, appName: appName, log: catalogLog,
+      token: catalogLib.tokenMaker(catalogAuth.catalogToken, appName), endpoint: catalogAuth.catalogEndpoint });
+    return registrar;
+  }
+  function mount(routePath, entry, catalog) {
+    var router = entry, cat = catalog;
+    if (entry && typeof entry === 'object' && entry.router && typeof entry !== 'function') {
+      router = entry.router;
+      cat = cat || entry.catalog;
+    }
+    mounted.use(routePath, router);
+    if (!cat) {
+      catalogLog.warn('[' + appName + '] ' + routePath + ' is mounted with no catalog: its routes are not registered with auth.');
+      return null;
+    }
+    catalogLib.checkShape(cat, routePath);
+    var prefixed = catalogLib.withPrefix(routePath, cat);
+    var reg = registrarFor();
+    // Before the server is listening, wait for it; after, send now.
+    if (pending) { pending.push(prefixed); return null; }
+    return reg.send(prefixed).catch(function() { /* logged by the registrar */ });
+  }
   if (options.routes) {
     Object.keys(options.routes).forEach(function(routePath) {
-      app.use(routePath, options.routes[routePath]);
+      mount(routePath, options.routes[routePath]);
     });
   }
 
@@ -278,7 +323,26 @@ function createApp(port, appName, options) {
   app.set('port', port);
   var server = createServer(app, port, appName);
 
-  return { app: app, server: server, setupMode: false };
+  // The catalogs go to auth once this server is up, each on its own: one auth
+  // refuses as wrong does not hold back the others.
+  var registered = null;
+  var queued = pending;
+  pending = null;
+  if (queued.length) {
+    var reg = registrarFor();
+    registered = new Promise(function(resolve) { setImmediate(resolve); }).then(function() {
+      return Promise.allSettled(queued.map(function(c) { return reg.send(c); }));
+    });
+  }
+
+  return {
+    app: app, server: server, setupMode: false,
+    // mount(path, router | { router, catalog }, [catalog]) — a router added
+    // after createApp, served before the 404 and registered the same way.
+    mount: mount,
+    // Settles when every catalog given to createApp has been taken or refused.
+    catalogsRegistered: registered || Promise.resolve([])
+  };
 }
 
 module.exports = createApp;
