@@ -240,7 +240,7 @@ Queries go through `Model.query()`, so a `BaseModel` gets its active, tenant and
 | the person leaves (the response closes before it was sent) | `cancelQuery` **in the database** — Postgres `pg_cancel_backend` — and nothing is answered |
 | it runs past the limit (default `LIST_TIMEOUT_MS`, 30 s) | Postgres `statement_timeout`, set on that connection and reset before it returns to the pool; plus knex `.timeout(ms, { cancel: true })` for other dialects → 500 |
 
-A cancel can land after the query it was for has ended. So `release()` waits until it has been delivered before the reset runs, and a late cancel never reaches the next request's query on that connection. A connection whose limit cannot be reset, including one a late cancel hit, is discarded, not reused. The same helper is exported as `genericController.stoppable(req, res, knex, timeoutMs)` → `{ onBuild, stopped(), release() }` for a hand-written route: put `onBuild` in each query's `.context({ onBuild })` and `await release()` in a `finally`.
+A cancel can land after the query it was for has ended. So `release()` waits until it has been delivered before the reset runs, and a late cancel never reaches the next request's query on that connection. A query **built after** the person left (the handler was still on an earlier step, so the cancel found nothing running) is refused with `code: 'REQUEST_STOPPED'` and never sent. A connection whose limit cannot be reset, including one a late cancel hit, is discarded, not reused. The same helper is exported as `genericController.stoppable(req, res, knex, timeoutMs)` → `{ onBuild, stopped(), release() }` for a hand-written route: put `onBuild` in each query's `.context({ onBuild })` and `await release()` in a `finally`.
 
 ### The changeset
 
@@ -374,7 +374,7 @@ BASE_APIS_TEST_PG='{"host":"localhost","port":5432,"user":"me","password":""}' n
 
 `catalog-register.test.js` uses the same Postgres and Redis on localhost, with the **real** `@xeplr/auth` (a devDependency) in-process on a scratch database: a router mounted with its catalog is served and its rows land under the prefix, mapped to Super Admin (a Viewer is refused until granted); one package under two prefixes gets both; a router mounted later is served and registered; an app started before auth registers once auth comes up; a wrong catalog is refused and not retried; a router with no catalog is said to be unregistered.
 
-`list-stoppable.test.js` creates and drops its own scratch database and proves the database stopped — the slow query is gone from `pg_stat_activity` after the client disconnects, and after its time limit — and that the connection returns to the pool with `statement_timeout` reset. `stoppable-reuse.test.js` (same Postgres): a person leaving just as their query ends does not cancel the next request's query on the same connection.
+`list-stoppable.test.js` creates and drops its own scratch database and proves the database stopped — the slow query is gone from `pg_stat_activity` after the client disconnects, and after its time limit — and that the connection returns to the pool with `statement_timeout` reset. `stoppable-reuse.test.js` (same Postgres): a person leaving just as their query ends does not cancel the next request's query on the same connection, and a query built after they left never reaches the database.
 
 ## License
 
