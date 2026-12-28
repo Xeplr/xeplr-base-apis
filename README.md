@@ -143,7 +143,7 @@ Why on by default: a service that forgot to configure auth used to boot clean, p
 |---|---|
 | path starts with a `publicPaths` entry | skipped |
 | no `Bearer` token | 401 `No token provided` |
-| auth answers `403` with `code` `DISABLED`, `HIDDEN`, `UNLICENSED` or `NOT_A_MEMBER` | 403 with that `code`: signed in, but not allowed this API (`UNLICENSED`: its module is not in the caller's licence; `NOT_A_MEMBER`: not in the company or workspace the request names) |
+| auth answers `403` with `code` `DISABLED`, `HIDDEN`, `UNLICENSED`, `NOT_A_MEMBER`, `NOT_IN_CATALOG` or `NOT_MAPPED` | 403 with that `code`: signed in, but not allowed this API (`UNLICENSED`: its module is not in the caller's licence; `NOT_A_MEMBER`: not in the company or workspace the request names; `NOT_IN_CATALOG` / `NOT_MAPPED`: auth runs `AUTH_ROUTES=closed` and the route has no row, or no role) |
 | the request names a company, and auth answers without `tenant: 'checked'` | **503**: an auth that ignored the question is not an answer |
 | auth answers 401 / other 403 | same status, `Invalid or expired token` |
 | auth answers 200 **without** `state: 'enabled'` (an older auth, or an `endpoint` such as `/me` that only says who the caller is) | **503**: "did not say no" is not "said yes" |
@@ -179,7 +179,7 @@ made.mount('/reports', reportsRouter, reportsCatalog);   // a router added later
 - **Nobody writes path rows by hand**, and a package needs no migration for them: the same package under `/jobs` in one app and `/ops/jobs` in another gets the right rows in each.
 - **Auth not up yet** (it often starts beside the app): tried again, waiting 1 s, then twice as long each time up to a minute, until it is taken. **A catalog auth refuses as wrong** (a route naming a group it did not declare, say) is logged as an error and not retried. `catalogsRegistered` settles when every catalog given to `createApp` was taken or refused.
 - **The token:** a catalog token from `@xeplr/auth`'s `createCatalogToken`, loaded when needed (auth requires this package, so never at the top). The app must share auth's Redis and `REDIS_PREFIX`, as it already does for sessions. Or pass `auth.catalogToken: async (appName) => token`. With neither, `createApp` refuses to start.
-- **A router with no catalog** is served as before, with a warning that its routes are not registered. Auth answers those as open today; once auth refuses unknown routes, they will be refused.
+- **A router with no catalog** is served as before, with a warning that its routes are not registered. Auth answers those as open, unless it runs with `AUTH_ROUTES=closed` (@xeplr/auth 1.15): then they are refused, `403 NOT_IN_CATALOG` — and a route with a row but no role, `403 NOT_MAPPED`. Both reach the caller as refusals, like `HIDDEN`.
 - `mount()` serves a router added after `createApp` returns before the 404 handler.
 
 ### Uploads

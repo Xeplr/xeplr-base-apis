@@ -32,6 +32,8 @@ function startAuth(opts) {
     app.get('/auth/api/verify', function (req, res) {
       var tenant = req.headers['x-verify-tenant'] ? JSON.parse(req.headers['x-verify-tenant']) : null;
       asked.push(tenant);
+      var gap = { '/unlisted': 'NOT_IN_CATALOG', '/nobody': 'NOT_MAPPED' }[req.headers['x-verify-path']];
+      if (gap) return res.status(403).json({ error: 'closed', code: gap });
       if (tenant && (tenant.l1 !== 'acme' || (tenant.l2 && tenant.l2 !== 'w1'))) {
         return res.status(403).json({ error: 'Not a member of l1 "' + tenant.l1 + '"', code: 'NOT_A_MEMBER' });
       }
@@ -75,6 +77,22 @@ test('a company the caller belongs to passes; another is refused before the app 
     assert.strictEqual(reached, 1, 'the app never saw the refused requests');
     assert.strictEqual((await call(app.base, '/thing')).status, 200, 'a request naming none is not asked about one');
     assert.strictEqual(auth.asked()[auth.asked().length - 1], null);
+  } finally { app.built.server.close(); await auth.close(); }
+});
+
+test('auth closed (AUTH_ROUTES=closed): a route with no row or no role is refused with its code, never read as a bad token', async function () {
+  var auth = await startAuth();
+  var r = express.Router();
+  r.get('/unlisted', function (req, res) { res.json({ ok: true }); });
+  r.get('/nobody', function (req, res) { res.json({ ok: true }); });
+  var app = makeApp(auth.url, { '/': r });
+  try {
+    var a = await call(app.base, '/unlisted');
+    assert.strictEqual(a.status, 403);
+    assert.strictEqual((await a.json()).code, 'NOT_IN_CATALOG');
+    var b = await call(app.base, '/nobody');
+    assert.strictEqual(b.status, 403);
+    assert.strictEqual((await b.json()).code, 'NOT_MAPPED');
   } finally { app.built.server.close(); await auth.close(); }
 });
 
