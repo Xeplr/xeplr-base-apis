@@ -4,6 +4,8 @@
 //     on a connection of its own. Had the held connection gone straight back
 //     to the pool, the next request's query would be running on it when the
 //     cancel lands, and Postgres would cancel THAT query.
+//   - They leave before stoppable() even started (it waited for a connection):
+//     the close came before anyone listened, and must still stop it.
 //   - They leave before the handler has sent its query (it was still on an
 //     earlier step). The cancel finds nothing running, so the query that
 //     follows must be refused, not run for nobody.
@@ -57,6 +59,20 @@ test('stoppable() around the moment the person leaves', { skip: !PG && 'no Postg
       await stopper.release();
     }
   });
+  // The person leaves while the handler waits for its connection (the pool's one is busy).
+  app.get('/queued', async function (req, res) {
+    await new Promise(function (r) { req.socket.on('close', r); });   // they have gone
+    left = 'gone';
+    var stopper = await stoppable(req, res, knex, 30000);
+    try {
+      await Thing.query().context({ onBuild: stopper.onBuild }).select(knex.raw('pg_sleep(5) as slept'));
+      left = 'ran';
+    } catch (e) {
+      left = e.code || e.message;
+    } finally {
+      await stopper.release();
+    }
+  });
   var server = http.createServer(app).listen(0);
   var base = 'http://127.0.0.1:' + server.address().port;
 
@@ -94,5 +110,15 @@ test('stoppable() around the moment the person leaves', { skip: !PG && 'no Postg
     assert.strictEqual(running.rows[0].n, 0);
     // And the connection is fine for the next request.
     assert.strictEqual((await knex.raw('select 1 as ok')).rows[0].ok, 1);
+  });
+
+  await t.test('a person who left before stoppable() started is stopped too', async function () {
+    left = null;
+    var req = http.get(base + '/queued');
+    req.on('error', function () {});
+    await wait(50);
+    req.destroy();
+    while (left === null || left === 'gone') await wait(5);
+    assert.strictEqual(left, 'REQUEST_STOPPED');
   });
 });
