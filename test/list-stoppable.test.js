@@ -13,7 +13,7 @@ var Knex = require('knex');
 var { Model } = require('objection');
 var { list } = require('../lib/genericController');
 
-var PG = process.env.BASE_APIS_TEST_PG ? JSON.parse(process.env.BASE_APIS_TEST_PG) : null;
+var PG = require('./pgSettings')();
 var DB = 'base_apis_list_test_' + process.pid;
 
 var admin, knex, server, base;
@@ -41,7 +41,7 @@ async function until(fn, ms) {
   return false;
 }
 
-test('list() queries are stoppable', { skip: !PG && 'BASE_APIS_TEST_PG not set' }, async function (t) {
+test('list() queries are stoppable', { skip: !PG && 'no Postgres: set PG_HOST (or BASE_APIS_TEST_PG)' }, async function (t) {
   admin = Knex({ client: 'pg', connection: Object.assign({}, PG, { database: 'postgres' }), pool: { min: 0, max: 2 } });
   await admin.raw('create database ' + DB);
   knex = Knex({ client: 'pg', connection: Object.assign({}, PG, { database: DB }), pool: { min: 0, max: 1 } });

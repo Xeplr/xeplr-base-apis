@@ -240,7 +240,7 @@ Queries go through `Model.query()`, so a `BaseModel` gets its active, tenant and
 | the person leaves (the response closes before it was sent) | `cancelQuery` **in the database** — Postgres `pg_cancel_backend` — and nothing is answered |
 | it runs past the limit (default `LIST_TIMEOUT_MS`, 30 s) | Postgres `statement_timeout`, set on that connection and reset before it returns to the pool; plus knex `.timeout(ms, { cancel: true })` for other dialects → 500 |
 
-A connection whose limit cannot be reset is discarded, not reused. The same helper is exported as `genericController.stoppable(req, res, knex, timeoutMs)` → `{ onBuild, stopped(), release() }` for a hand-written route: put `onBuild` in each query's `.context({ onBuild })` and `await release()` in a `finally`.
+A cancel can land after the query it was for has ended. So `release()` waits until it has been delivered before the reset runs, and a late cancel never reaches the next request's query on that connection. A connection whose limit cannot be reset, including one a late cancel hit, is discarded, not reused. The same helper is exported as `genericController.stoppable(req, res, knex, timeoutMs)` → `{ onBuild, stopped(), release() }` for a hand-written route: put `onBuild` in each query's `.context({ onBuild })` and `await release()` in a `finally`.
 
 ### The changeset
 
@@ -364,7 +364,7 @@ npm test
 
 The auth gate against a stand-in auth service (refusal to boot, 401 / 503, public paths, caching, `X-New-Token`), SSE publish and subscribe, and ticket-authorised SSE. `tenant-gate.test.js`: the gate naming the company and workspace, refusing a non-member before the app sees the request, refusing an auth that did not check, caching per company; a real multipart upload landing in the company's own `uploads/` and served back only to it; `createApp`'s uploads no longer public; `sendTenantFile` refusing another company's name, a path out and no tenant. `raw-body.test.js`: a `rawBodyPaths` route gets the exact bytes a provider signed (JSON, form and other types), and every other path does not. `setup-mode.test.js`: `checkEnv` with a schema returning `setupMode` instead of exiting, `createApp` serving the real setup page (503 elsewhere, the code required) when core settings are missing, and `/setup/status` answering before the gate when they are not. Needs `@xeplr/setup` (a devDependency).
 
-`list-stoppable.test.js` runs against a real Postgres and is skipped without one:
+`list-stoppable.test.js` and `stoppable-reuse.test.js` run against a real Postgres, from `PG_HOST` / `PG_PORT` / `PG_USER` / `PG_PASSWORD` (what the commit gate sets) or `BASE_APIS_TEST_PG`, and are skipped without one:
 
 ```sh
 BASE_APIS_TEST_PG='{"host":"localhost","port":5432,"user":"me","password":""}' npm test
@@ -374,7 +374,7 @@ BASE_APIS_TEST_PG='{"host":"localhost","port":5432,"user":"me","password":""}' n
 
 `catalog-register.test.js` uses the same Postgres and Redis on localhost, with the **real** `@xeplr/auth` (a devDependency) in-process on a scratch database: a router mounted with its catalog is served and its rows land under the prefix, mapped to Super Admin (a Viewer is refused until granted); one package under two prefixes gets both; a router mounted later is served and registered; an app started before auth registers once auth comes up; a wrong catalog is refused and not retried; a router with no catalog is said to be unregistered.
 
-`list-stoppable.test.js` creates and drops its own scratch database and proves the database stopped — the slow query is gone from `pg_stat_activity` after the client disconnects, and after its time limit — and that the connection returns to the pool with `statement_timeout` reset.
+`list-stoppable.test.js` creates and drops its own scratch database and proves the database stopped — the slow query is gone from `pg_stat_activity` after the client disconnects, and after its time limit — and that the connection returns to the pool with `statement_timeout` reset. `stoppable-reuse.test.js` (same Postgres): a person leaving just as their query ends does not cancel the next request's query on the same connection.
 
 ## License
 
